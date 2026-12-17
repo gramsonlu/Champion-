@@ -867,9 +867,39 @@ export function generateStandaloneHtml(steps: TutorialStep[]): string {
         i.src = src;
       });
     }
+    function crc32(data) {
+      let c = 0xffffffff;
+      for (let i = 0; i < data.length; i++) {
+        c ^= data[i];
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      return (c ^ 0xffffffff) >>> 0;
+    }
+    function buildZip(files) {
+      const enc = new TextEncoder();
+      const locals = [], centrals = [];
+      let off = 0;
+      files.forEach(function (f) {
+        const nb = enc.encode(f.name), crc = crc32(f.data), sz = f.data.length;
+        const lh = new Uint8Array(30 + nb.length), lv = new DataView(lh.buffer);
+        lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+        lv.setUint32(14, crc, true); lv.setUint32(18, sz, true); lv.setUint32(22, sz, true); lv.setUint16(26, nb.length, true);
+        lh.set(nb, 30); locals.push(lh, f.data);
+        const ch = new Uint8Array(46 + nb.length), cv = new DataView(ch.buffer);
+        cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true);
+        cv.setUint32(16, crc, true); cv.setUint32(20, sz, true); cv.setUint32(24, sz, true); cv.setUint16(28, nb.length, true); cv.setUint32(42, off, true);
+        ch.set(nb, 46); centrals.push(ch); off += lh.length + sz;
+      });
+      const cdSize = centrals.reduce(function (s, p) { return s + p.length; }, 0);
+      const eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
+      ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+      ev.setUint32(12, cdSize, true); ev.setUint32(16, off, true);
+      return new Blob(locals.concat(centrals, [eocd]), { type: 'application/zip' });
+    }
     async function exportAllJpg() {
       exportJpgBtn.disabled = true;
       try {
+        const entries = [];
         for (let idx = 0; idx < STEPS.length; idx++) {
           exportJpgBtn.textContent = (idx + 1) + '/' + STEPS.length;
           const step = STEPS[idx];
@@ -930,13 +960,14 @@ export function generateStandaloneHtml(steps: TutorialStep[]): string {
           ctx.fillStyle = '#334155'; ctx.font = '500 28px ' + font;
           dLines.forEach(function (l, i) { ctx.fillText(l, pad, headerH + stageH + 34 + i * 40); });
           const blob = await new Promise(function (res) { canvas.toBlob(res, 'image/jpeg', 0.92); });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url; link.download = 'WingHR_Step_' + (idx + 1) + '.jpg';
-          document.body.appendChild(link); link.click(); document.body.removeChild(link);
-          setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-          if (idx < STEPS.length - 1) await new Promise(function (r) { setTimeout(r, 260); });
+          entries.push({ name: 'WingHR_Step_' + (idx + 1) + '.jpg', data: new Uint8Array(await blob.arrayBuffer()) });
         }
+        const zipBlob = buildZip(entries);
+        const url = URL.createObjectURL(zipBlob);
+        const link = document.createElement('a');
+        link.href = url; link.download = 'WingHR_Update_Guide_JPGs.zip';
+        document.body.appendChild(link); link.click(); document.body.removeChild(link);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
       } finally {
         exportJpgBtn.disabled = false;
         exportJpgBtn.innerHTML = '&#8595; JPG';

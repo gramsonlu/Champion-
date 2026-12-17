@@ -51,22 +51,17 @@ function loadSavedSteps(): TutorialStep[] {
   }
 }
 
-function isReadOnlyShareUrl(): boolean {
+function getInitialMode(): AppMode {
   try {
     const params = new URLSearchParams(window.location.search);
-    return (
-      params.get('share') === '1' ||
-      params.get('view') === '1' ||
-      window.location.hash === '#guide'
-    );
+    return params.get('edit') === '1' ? 'edit' : 'preview';
   } catch {
-    return false;
+    return 'preview';
   }
 }
 
 export default function App() {
-  const [isShareMode] = useState<boolean>(() => isReadOnlyShareUrl());
-  const [mode, setMode] = useState<AppMode>('preview');
+  const [mode, setMode] = useState<AppMode>(() => getInitialMode());
   const [steps, setSteps] = useState<TutorialStep[]>(() => loadSavedSteps());
   const [history, setHistory] = useState<TutorialStep[][]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -86,15 +81,15 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Persist to localStorage (`winghr_tutorial_editor_v2`)
+  // Persist to localStorage (`winghr_tutorial_editor_v2`) when editing
   useEffect(() => {
-    if (isShareMode) return;
+    if (mode !== 'edit') return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(steps));
     } catch {
       notify('圖片檔案較大，本機自動儲存空間不足，建議完成後立即匯出 HTML 備份。', 'error');
     }
-  }, [steps, isShareMode, notify]);
+  }, [steps, mode, notify]);
 
   const recordHistorySnapshot = useCallback(() => {
     setHistory((prev) => [...prev.slice(-24), steps]);
@@ -141,16 +136,23 @@ export default function App() {
       const count = await exportAllStepsAsJpg(steps, (current, total) => {
         setExportProgress({ current, total });
       });
-      notify(`已匯出全部 ${count} 張步驟 JPG`);
+      notify(
+        mode === 'edit'
+          ? `已匯出全部 ${count} 張步驟 JPG 壓縮檔 (.zip)`
+          : `Downloaded ${count} step images (ZIP)`
+      );
     } catch {
-      notify('匯出 JPG 時發生錯誤，請再試一次。', 'error');
+      notify(
+        mode === 'edit' ? '匯出 ZIP 時發生錯誤，請再試一次。' : 'Failed to export ZIP. Please try again.',
+        'error'
+      );
     } finally {
       setExportProgress(null);
     }
-  }, [steps, exportProgress, notify]);
+  }, [steps, exportProgress, mode, notify]);
 
-  // Default Preview & Share Mode: Clean, maximized full-viewport mobile card
-  if (isShareMode || mode === 'preview') {
+  // Default Preview Mode: Clean, pure English mobile guide with zero edit buttons
+  if (mode === 'preview') {
     return (
       <>
         <SwipePreview
@@ -159,8 +161,6 @@ export default function App() {
           onChangeIndex={setCurrentIndex}
           onExportAllJpg={handleExportAllJpg}
           exportProgress={exportProgress}
-          onOpenEditor={!isShareMode ? () => setMode('edit') : undefined}
-          isShareMode={isShareMode}
         />
 
         {toast && (

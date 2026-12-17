@@ -5,7 +5,6 @@ import {
   Download,
   FileText,
   Loader2,
-  Pencil,
   X,
 } from 'lucide-react';
 import { getFallbackScreen } from '../data/mockScreens';
@@ -17,8 +16,6 @@ interface SwipePreviewProps {
   onChangeIndex: (index: number) => void;
   onExportAllJpg: () => void;
   exportProgress: { current: number; total: number } | null;
-  onOpenEditor?: () => void;
-  isShareMode?: boolean;
 }
 
 function getBadgeClass(style?: string): string {
@@ -36,8 +33,6 @@ export const SwipePreview: React.FC<SwipePreviewProps> = ({
   onChangeIndex,
   onExportAllJpg,
   exportProgress,
-  onOpenEditor,
-  isShareMode = false,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 360, h: 660 });
@@ -246,8 +241,8 @@ export const SwipePreview: React.FC<SwipePreviewProps> = ({
                 type="button"
                 onClick={onExportAllJpg}
                 disabled={isExporting}
-                title="匯出所有步驟 JPG"
-                aria-label="Export all steps as JPG"
+                title="Download all steps as JPG ZIP"
+                aria-label="Download all steps as JPG ZIP"
                 className="inline-flex h-[28px] items-center gap-1 rounded-full border border-slate-700 bg-slate-800 px-2.5 text-[11px] font-semibold text-slate-100 transition-colors hover:bg-slate-700 active:scale-95 disabled:opacity-60 whitespace-nowrap"
               >
                 {isExporting ? (
@@ -264,18 +259,6 @@ export const SwipePreview: React.FC<SwipePreviewProps> = ({
                   </>
                 )}
               </button>
-
-              {!isShareMode && onOpenEditor && (
-                <button
-                  type="button"
-                  onClick={onOpenEditor}
-                  title="進入編輯模式"
-                  aria-label="Edit guide"
-                  className="inline-flex h-[28px] w-[28px] items-center justify-center rounded-full border border-slate-700 bg-slate-800/80 text-slate-300 transition-colors hover:bg-slate-700 hover:text-white active:scale-95"
-                >
-                  <Pencil className="h-3 w-3" />
-                </button>
-              )}
             </div>
           </div>
         </header>
