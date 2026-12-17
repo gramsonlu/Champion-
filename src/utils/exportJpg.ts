@@ -1,0 +1,336 @@
+import { getFallbackScreen } from '../data/mockScreens';
+import { Annotation, BadgeStyle, TutorialStep } from '../types/tutorial';
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error(`Failed to load image: ${src}`));
+    img.src = src;
+  });
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const words = text.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+
+  for (const word of words) {
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [''];
+}
+
+function drawAnnotationOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  anno: Annotation,
+  imgX: number,
+  imgY: number,
+  imgW: number,
+  imgH: number
+) {
+  const scaleFactor = imgW / 340;
+  const cx = imgX + (anno.x / 100) * imgW;
+  const cy = imgY + (anno.y / 100) * imgH;
+
+  if (anno.type === 'text') {
+    const fontSize = Math.round((anno.fontSize ?? 10) * scaleFactor);
+    const label = anno.text || 'Tap here';
+    const style: BadgeStyle = anno.style ?? 'red-white';
+
+    ctx.save();
+    ctx.font = `600 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif`;
+    const padX = Math.round(8 * scaleFactor);
+    const padY = Math.round(3 * scaleFactor);
+    const textW = ctx.measureText(label).width;
+    const maxBoxW = imgW * 0.92;
+    const boxW = Math.min(maxBoxW, textW + padX * 2);
+    const boxH = fontSize * 1.15 + padY * 2;
+    const safeX = Math.min(98, Math.max(2, anno.x));
+    const bx = Math.max(
+      imgX + 4,
+      Math.min(imgX + imgW - boxW - 4, imgX + (safeX / 100) * imgW - (safeX / 100) * boxW)
+    );
+    const by = Math.max(imgY + 4, Math.min(imgY + imgH - boxH - 4, cy - boxH / 2));
+
+    let bg = '#dc2626';
+    let fg = '#ffffff';
+    let border = '#ffffff';
+    if (style === 'white-red') {
+      bg = '#ffffff';
+      fg = '#dc2626';
+      border = '#dc2626';
+    } else if (style === 'dark-white') {
+      bg = '#0f172a';
+      fg = '#ffffff';
+      border = '#475569';
+    } else if (style === 'yellow-dark') {
+      bg = '#fcd34d';
+      fg = '#020617';
+      border = '#f59e0b';
+    }
+
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+    ctx.shadowBlur = Math.round(8 * scaleFactor);
+    ctx.shadowOffsetY = Math.round(2 * scaleFactor);
+
+    drawRoundedRectPath(ctx, bx, by, boxW, boxH, boxH / 2);
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    ctx.shadowColor = 'transparent';
+    ctx.lineWidth = Math.max(2, Math.round(1.8 * scaleFactor));
+    ctx.strokeStyle = border;
+    ctx.stroke();
+
+    ctx.fillStyle = fg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, bx + boxW / 2, by + boxH / 2 + 1, boxW - padX * 1.5);
+    ctx.restore();
+    return;
+  }
+
+  const w = ((anno.w ?? 22) / 100) * imgW;
+  const h = ((anno.h ?? 10) / 100) * imgH;
+  const strokeW = Math.max(3, Math.round((anno.stroke ?? 4) * scaleFactor));
+
+  ctx.save();
+  if (anno.type === 'circle') {
+    // Subtle translucent red tint inside
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
+    ctx.fill();
+
+    // Outer crisp white halo
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w / 2 + strokeW * 0.45, h / 2 + strokeW * 0.45, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = Math.max(2, Math.round(2 * scaleFactor));
+    ctx.stroke();
+
+    // Primary red ring
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = strokeW;
+    ctx.stroke();
+  } else {
+    const x = cx - w / 2;
+    const y = cy - h / 2;
+    const radius = Math.round(10 * scaleFactor);
+
+    drawRoundedRectPath(ctx, x, y, w, h, radius);
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.08)';
+    ctx.fill();
+
+    const haloPad = Math.max(2, Math.round(2 * scaleFactor));
+    drawRoundedRectPath(
+      ctx,
+      x - haloPad,
+      y - haloPad,
+      w + haloPad * 2,
+      h + haloPad * 2,
+      radius + haloPad
+    );
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = Math.max(2, Math.round(2 * scaleFactor));
+    ctx.stroke();
+
+    drawRoundedRectPath(ctx, x, y, w, h, radius);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = strokeW;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+export async function renderStepCardToJpgBlob(
+  step: TutorialStep,
+  index: number,
+  total: number
+): Promise<Blob> {
+  const fallbackSrc = getFallbackScreen(step.id, index);
+  let img: HTMLImageElement;
+  try {
+    img = await loadImage(step.src || fallbackSrc);
+  } catch {
+    img = await loadImage(fallbackSrc);
+  }
+
+  const canvasW = 1080;
+  const sidePad = 40;
+  const fontFamily = '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif';
+
+  // Measure title & description wrapping using a temporary context
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d')!;
+
+  mctx.font = `700 34px ${fontFamily}`;
+  const titleLines = wrapTextLines(mctx, step.title || `Step ${index + 1}`, canvasW - sidePad * 2 - 140);
+
+  mctx.font = `500 28px ${fontFamily}`;
+  const descLines = wrapTextLines(mctx, step.desc || '', canvasW - sidePad * 2);
+
+  const headerH = 72 + titleLines.length * 44 + 24;
+  const imgDisplayW = canvasW - sidePad * 2;
+  const aspect = img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 9 / 19.5;
+  // Cap screenshot height so very tall screens stay nicely proportioned
+  const rawImgH = Math.round(imgDisplayW / aspect);
+  const maxImgH = 1620;
+  let drawW = imgDisplayW;
+  let drawH = rawImgH;
+  if (drawH > maxImgH) {
+    drawH = maxImgH;
+    drawW = Math.round(drawH * aspect);
+  }
+
+  const stagePadY = 28;
+  const stageH = drawH + stagePadY * 2;
+  const footerH = 40 + descLines.length * 40 + 48;
+  const canvasH = headerH + stageH + footerH;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d')!;
+
+  // 1. Dark Header (#0f172a)
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, canvasW, headerH);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `600 22px ${fontFamily}`;
+  ctx.textBaseline = 'top';
+  ctx.fillText('WingHR Annual Personal Info Update Guide', sidePad, 28);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `700 34px ${fontFamily}`;
+  titleLines.forEach((line, i) => {
+    ctx.fillText(line, sidePad, 66 + i * 44);
+  });
+
+  // Step Counter Badge (top-right)
+  const badgeText = `${index + 1} / ${total}`;
+  ctx.font = `700 24px ${fontFamily}`;
+  const badgeTextW = ctx.measureText(badgeText).width;
+  const badgeW = badgeTextW + 38;
+  const badgeH = 44;
+  const badgeX = canvasW - sidePad - badgeW;
+  const badgeY = Math.round((headerH - badgeH) / 2);
+  drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 22);
+  ctx.fillStyle = '#2563eb';
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badgeText, badgeX + badgeW / 2, badgeY + badgeH / 2 + 1);
+
+  // 2. Dark Stage (#020617) & Screenshot
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(0, headerH, canvasW, stageH);
+
+  const imgX = Math.round((canvasW - drawW) / 2);
+  const imgY = headerH + stagePadY;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, imgX, imgY, drawW, drawH, 22);
+  ctx.clip();
+  ctx.drawImage(img, imgX, imgY, drawW, drawH);
+  ctx.restore();
+
+  // Draw baked annotations on top of screenshot
+  step.annotations.forEach((anno) => {
+    drawAnnotationOnCanvas(ctx, anno, imgX, imgY, drawW, drawH);
+  });
+
+  // 3. White Footer Description
+  const footerY = headerH + stageH;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, footerY, canvasW, footerH);
+
+  ctx.fillStyle = '#334155';
+  ctx.font = `500 28px ${fontFamily}`;
+  descLines.forEach((line, i) => {
+    ctx.fillText(line, sidePad, footerY + 34 + i * 40);
+  });
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `600 20px ${fontFamily}`;
+  ctx.fillText(
+    `Deadline: December 24, 2026  ·  Step ${index + 1} of ${total}`,
+    sidePad,
+    canvasH - 36
+  );
+
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Canvas JPG encoding failed'));
+      },
+      'image/jpeg',
+      0.92
+    );
+  });
+}
+
+function triggerBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export async function exportAllStepsAsJpg(
+  steps: TutorialStep[],
+  onProgress?: (completed: number, total: number) => void
+): Promise<number> {
+  const total = steps.length;
+  for (let i = 0; i < total; i++) {
+    onProgress?.(i + 1, total);
+    const blob = await renderStepCardToJpgBlob(steps[i], i, total);
+    triggerBlobDownload(blob, `WingHR_Step_${i + 1}.jpg`);
+    if (i < total - 1) {
+      await new Promise((r) => window.setTimeout(r, 260));
+    }
+  }
+  return total;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "WingHR Annual Personal Info Update Guide",
+  "description": "Mobile-friendly interactive swipe tutorial and annotation editor for the WingHR Annual Personal Data Update (Deadline: 2026/12/24).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
